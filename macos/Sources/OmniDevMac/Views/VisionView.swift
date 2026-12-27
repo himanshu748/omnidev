@@ -1,6 +1,96 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum VisionImageLoader {
+    static let maxBytes = 10 * 1024 * 1024
+    static let supportedContentTypes: [String: String] = [
+        "png": "image/png",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "webp": "image/webp",
+        "gif": "image/gif",
+    ]
+
+    struct LoadedImage: Equatable {
+        let data: Data
+        let contentType: String
+        let filename: String
+    }
+
+    enum LoadError: LocalizedError, Equatable {
+        case unreadable
+        case oversized(actualBytes: Int)
+        case unsupportedType(String)
+        case empty
+
+        var errorDescription: String? {
+            switch self {
+            case .unreadable:
+                return "Could not read the selected image file."
+            case .oversized(let actualBytes):
+                let mb = String(format: "%.1f", Double(actualBytes) / (1024 * 1024))
+                return "Image is \(mb) MB, which exceeds the 10 MB limit."
+            case .unsupportedType(let ext):
+                return "Unsupported image type \".\(ext)\". Choose a PNG, JPEG, WebP, or GIF."
+            case .empty:
+                return "The selected image file is empty."
+            }
+        }
+    }
+
+    static func fileSize(at url: URL) throws -> Int {
+        let values: URLResourceValues
+        do {
+            values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        } catch {
+            throw LoadError.unreadable
+        }
+        if values.isRegularFile == false {
+            throw LoadError.unreadable
+        }
+        guard let fileSize = values.fileSize else {
+            throw LoadError.unreadable
+        }
+        return fileSize
+    }
+
+    static func load(url: URL, maxBytes: Int = Self.maxBytes) throws -> LoadedImage {
+        let ext = url.pathExtension.lowercased()
+        guard let contentType = supportedContentTypes[ext] else {
+            throw LoadError.unsupportedType(ext.isEmpty ? "unknown" : ext)
+        }
+
+        // Check size before allocating the full data buffer.
+        let size = try fileSize(at: url)
+        guard size <= maxBytes else {
+            throw LoadError.oversized(actualBytes: size)
+        }
+
+        let data: Data
+        do {
+            // Bounded read so a file that grows after the size check cannot
+            // allocate an unbounded buffer.
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            data = try handle.read(upToCount: maxBytes + 1) ?? Data()
+        } catch let error as LoadError {
+            throw error
+        } catch {
+            throw LoadError.unreadable
+        }
+
+        guard !data.isEmpty else { throw LoadError.empty }
+        guard data.count <= maxBytes else {
+            throw LoadError.oversized(actualBytes: data.count)
+        }
+        guard NSImage(data: data) != nil else {
+            throw LoadError.unreadable
+        }
+
+        return LoadedImage(data: data, contentType: contentType, filename: url.lastPathComponent)
+    }
+}
+
 /// Native Vision Lab: analyze, OCR, or custom-prompt a local image with
 /// the on-device vision model.
 struct VisionView: View {
@@ -12,12 +102,6 @@ struct VisionView: View {
     @State private var prompt = ""
     @State private var showImporter = false
     @State private var loadError: String?
-
-    private static let maxBytes = 10 * 1024 * 1024
-    private static let contentTypes: [String: String] = [
-        "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
-        "webp": "image/webp", "gif": "image/gif",
-    ]
 
     var body: some View {
         ScrollView {
@@ -95,37 +179,43 @@ struct VisionView: View {
         ) { result in
             loadError = nil
             run.reset()
-            if case .success(let url) = result {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url), data.count <= Self.maxBytes else {
-                    loadError = "Could not read the image, or it exceeds the 10 MB limit."
-                    return
-                }
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let loaded = try VisionImageLoader.load(url: url)
                 imageURL = url
-                image = NSImage(data: data)
+                image = NSImage(data: loaded.data)
+            } catch {
+                imageURL = nil
+                image = nil
+                loadError = error.localizedDescription
             }
         }
     }
 
     private func analyze() {
         guard let imageURL else { return }
+        loadError = nil
         let scoped = imageURL.startAccessingSecurityScopedResource()
         defer { if scoped { imageURL.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: imageURL) else {
-            loadError = "Could not re-read the image file."
+        let loaded: VisionImageLoader.LoadedImage
+        do {
+            // Enforce the same limit when analysis begins; the file may have
+            // changed after selection.
+            loaded = try VisionImageLoader.load(url: imageURL)
+        } catch {
+            loadError = error.localizedDescription
             return
         }
-        let contentType = Self.contentTypes[imageURL.pathExtension.lowercased()] ?? "image/png"
-        let filename = imageURL.lastPathComponent
         let mode = mode
         let prompt = mode == "custom" ? prompt : ""
         let client = manager.backendClient
         run.run {
             try await client.analyzeImage(
-                data: data,
-                filename: filename,
-                contentType: contentType,
+                data: loaded.data,
+                filename: loaded.filename,
+                contentType: loaded.contentType,
                 mode: mode,
                 prompt: prompt
             )
