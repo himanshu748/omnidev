@@ -178,9 +178,51 @@ async def test_models_endpoint_gemini_provider(client, monkeypatch, coverage_tra
 @pytest.mark.asyncio
 async def test_pull_endpoint_rejects_bad_ref(client, monkeypatch, coverage_tracker):
     monkeypatch.setattr(settings, "ai_provider", "ollama")
+
+    def unexpected_pull(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"Invalid reference reached Ollama: {request.url.path}")
+
+    _install_mock_ollama(monkeypatch, unexpected_pull)
     resp = await client.post("/api/models/pull", json={"name": "bad ref !!"})
-    assert resp.status_code == 503
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Invalid model reference: 'bad ref !!'"
     coverage_tracker("POST /api/models/pull")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["ollama", "gemini"])
+async def test_pull_endpoint_reports_unavailable_provider(client, monkeypatch, provider):
+    monkeypatch.setattr(settings, "ai_provider", provider)
+    monkeypatch.setattr(settings, "gemini_api_key", "fixture")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert provider == "ollama"
+        assert request.url.path == "/api/pull"
+        raise httpx.ConnectError("mock connection unavailable", request=request)
+
+    _install_mock_ollama(monkeypatch, handler)
+    resp = await client.post("/api/models/pull", json={"name": "gemma4:e4b"})
+    assert resp.status_code == 503
+    expected = "Cannot reach Ollama" if provider == "ollama" else "only available for the local Ollama provider"
+    assert expected in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_pull_endpoint_keeps_stream_errors_after_progress(client, monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "ollama")
+
+    class InterruptedPull(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"status": "pulling manifest"}\n'
+            raise httpx.ReadError("mock connection closed")
+
+    _install_mock_ollama(monkeypatch, lambda request: httpx.Response(200, stream=InterruptedPull()))
+    resp = await client.post("/api/models/pull", json={"name": "gemma4:e4b"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/x-ndjson")
+    progress, error = [json.loads(line) for line in resp.text.splitlines()]
+    assert progress == {"status": "pulling manifest"}
+    assert "mock connection closed" in error["error"]
 
 
 @pytest.mark.asyncio
