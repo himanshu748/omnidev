@@ -15,7 +15,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 from google import genai
@@ -648,7 +649,7 @@ async def generate_structured(
     )
     try:
         return extract_function_call(response, tool_name)
-    except ValueError:
+    except ValueError as missing_call:
         raw = get_response_text(response)
         try:
             parsed = json.loads(raw)
@@ -657,7 +658,9 @@ async def generate_structured(
                 f"Gemini reply did not include a {tool_name!r} call or valid JSON."
             ) from exc
         if not isinstance(parsed, dict):
-            raise AIResponseError(f"Gemini reply for {tool_name!r} was not a JSON object.")
+            raise AIResponseError(
+                f"Gemini reply for {tool_name!r} was not a JSON object."
+            ) from missing_call
         return parsed
 
 

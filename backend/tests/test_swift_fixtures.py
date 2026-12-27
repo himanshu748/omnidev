@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
+
 from app.schemas.codegen import CodeGenResponse
 from app.schemas.devops import DevOpsCommandResponse
 from app.schemas.scraper import ScrapeResponse
-from pydantic import BaseModel
 
 
 @pytest.mark.parametrize(

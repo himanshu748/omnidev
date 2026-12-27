@@ -39,6 +39,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Commands that would be refused are rejected before any approval prompt.
 - CI runs the real sandbox on macOS (including an offline `swift build`) and on Linux.
 
+### 🛠 Developer experience
+- Ruff lint (`make lint`, CI job), line coverage in CI with a 70% floor (`make coverage`), and a full test run now fails if any API endpoint has no test.
+- `.editorconfig`, an optional pre-commit config, a devcontainer for backend work on any OS, and weekly Dependabot updates for GitHub Actions.
+- `script/build_and_run.sh` moved to `scripts/macos/build-and-run.sh`; the 2026-08 security review moved to `docs/security/`.
+
 ## [0.7.1] - 2026-07-25
 
 ### 🔒 Security

@@ -2,7 +2,7 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -96,7 +96,7 @@ def test_age_and_count_retention_keep_valid_restore_records(tmp_path, monkeypatc
     target.write_text("expired")
     old = backups.snapshot(target)
     records = backups._load_manifest()
-    records[0]["created_at"] = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    records[0]["created_at"] = (datetime.now(UTC) - timedelta(days=30)).isoformat()
     backups._write_manifest(records)
     monkeypatch.setattr(backups, "MAX_BACKUPS", 2)
     created = []

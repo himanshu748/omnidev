@@ -42,6 +42,14 @@ claude-local: ## Run Claude Code on the local Gemma model (no cloud, no API key)
 test: ## Run backend tests
 	cd $(BACKEND) && .venv/bin/pytest -q
 
+.PHONY: lint
+lint: ## Lint the backend with Ruff (same check as CI)
+	cd $(BACKEND) && .venv/bin/ruff check .
+
+.PHONY: coverage
+coverage: ## Run backend tests with a line-coverage report
+	cd $(BACKEND) && .venv/bin/pytest -q --cov=app --cov-report=term-missing:skip-covered
+
 .PHONY: setup-typecheck
 setup-typecheck: ## Install the hash-locked development-only checker after make setup
 	$(PY) -m pip install --require-hashes -r $(BACKEND)/requirements-typecheck.lock

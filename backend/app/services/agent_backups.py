@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -110,7 +110,7 @@ def snapshot(path: Path, *, reason: str = "") -> dict[str, Any] | None:
                 "backup_path": str(destination),
                 "bytes": size,
                 "reason": reason,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
                 "backed_up": True,
                 "original_sha256": saved["sha256"],
                 "original_target": original,
