@@ -24,6 +24,19 @@ GET /health
 
 ---
 
+## Local models
+
+`POST /api/models/pull` accepts a JSON body with a model name, for example
+`{"name": "gemma4:e4b"}`. An invalid model reference returns HTTP 400.
+If the configured provider cannot pull through Ollama or its connection
+fails before the first event, the endpoint returns HTTP 503.
+
+A stream responds with `application/x-ndjson`. It delivers progress as
+one JSON object per line and ends with `{"status":"success"}` or an
+`{"error":"..."}` event.
+
+---
+
 ## 🤖 DevOps Agent
 
 ### Run Command
