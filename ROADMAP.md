@@ -25,6 +25,10 @@ the one remaining item in the current workflow, and the open work that follows.
 - [x] One version across the backend, app, changelog, and security policy ([#4](https://github.com/himanshu748/omnidev/issues/4)).
 - [x] Ruff linting in CI, enforced endpoint test coverage, and backend line coverage ([#13](https://github.com/himanshu748/omnidev/issues/13)).
 - [x] Dependabot updates for GitHub Actions ([#10](https://github.com/himanshu748/omnidev/issues/10)), a backend devcontainer ([#17](https://github.com/himanshu748/omnidev/issues/17)), consolidated script directories ([#18](https://github.com/himanshu748/omnidev/issues/18)), and EditorConfig with optional pre-commit checks ([#19](https://github.com/himanshu748/omnidev/issues/19)).
+- [x] Native macOS Vision OCR indexing exercised in CI ([#12](https://github.com/himanshu748/omnidev/issues/12)).
+- [x] Incremental Pyright checks, strict for the safety-critical services ([#7](https://github.com/himanshu748/omnidev/issues/7)).
+- [x] XCTest target for the macOS app, run in CI ([#8](https://github.com/himanshu748/omnidev/issues/8)).
+- [x] MCP server and marketplace on Python SDK v2 ([#14](https://github.com/himanshu748/omnidev/issues/14)).
 
 ## Now
 
@@ -35,11 +39,7 @@ the one remaining item in the current workflow, and the open work that follows.
 - [ ] Run third-party MCP stdio servers inside the agent sandbox ([#25](https://github.com/himanshu748/omnidev/issues/25)).
 - [ ] Add model details and import for local GGUF files ([#20](https://github.com/himanshu748/omnidev/issues/20)).
 - [ ] Add VoiceOver labels to icon-only macOS controls ([#9](https://github.com/himanshu748/omnidev/issues/9)).
-- [ ] Exercise macOS-only Vision OCR indexing in CI ([#12](https://github.com/himanshu748/omnidev/issues/12)).
 - [ ] Apply Ruff formatting across the backend; linting is already enforced ([#6](https://github.com/himanshu748/omnidev/issues/6)).
-- [ ] Add incremental static type checking for safety-critical services ([#7](https://github.com/himanshu748/omnidev/issues/7)).
-- [ ] Add an XCTest target for the macOS app ([#8](https://github.com/himanshu748/omnidev/issues/8)).
-- [ ] Migrate the MCP server to Python SDK v2 ([#14](https://github.com/himanshu748/omnidev/issues/14)).
 
 ## Later
 
