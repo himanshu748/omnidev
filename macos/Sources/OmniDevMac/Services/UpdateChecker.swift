@@ -15,23 +15,58 @@ enum UpdateChecker {
         }
     }
 
+    enum Outcome: Equatable {
+        case updateAvailable(version: String, url: URL)
+        case upToDate
+        case noRelease
+        case unavailable
+    }
+
     static func checkForUpdates() async {
+        switch await fetchOutcome() {
+        case let .updateAvailable(version, url):
+            presentUpdateAvailable(version: version, url: url)
+        case .upToDate:
+            presentNotice(
+                title: "You're up to date",
+                note: "OmniDev \(AppInfo.version) is the latest version."
+            )
+        case .noRelease:
+            presentNotice(
+                title: "No published release",
+                note: "GitHub has no published OmniDev release to compare with this build."
+            )
+        case .unavailable:
+            presentNotice(
+                title: "Couldn't check for updates",
+                note: "GitHub did not return a usable release. Try Check for Updates again later."
+            )
+        }
+    }
+
+    static func fetchOutcome(
+        load: (URL) async throws -> (Data, URLResponse) = { try await URLSession.shared.data(from: $0) }
+    ) async -> Outcome {
         let url = URL(string: "https://api.github.com/repos/\(AppInfo.repository)/releases/latest")!
         do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                presentUpToDate(note: "No published releases yet — you are on the source build.")
-                return
-            }
+            let (data, response) = try await load(url)
+            guard let http = response as? HTTPURLResponse else { return .unavailable }
+            if http.statusCode == 404 { return .noRelease }
+            guard http.statusCode == 200 else { return .unavailable }
+
             let release = try JSONDecoder().decode(Release.self, from: data)
             let latest = release.tagName.hasPrefix("v") ? String(release.tagName.dropFirst()) : release.tagName
-            if isNewer(latest, than: AppInfo.version) {
-                presentUpdateAvailable(version: latest, url: URL(string: release.htmlUrl) ?? AppInfo.releasesURL)
-            } else {
-                presentUpToDate(note: "OmniDev \(AppInfo.version) is the latest version.")
+            let versionCore = latest.prefix(while: { $0 != "-" && $0 != "+" })
+            guard versionCore.split(separator: ".", omittingEmptySubsequences: false)
+                .allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) && Int($0) != nil }),
+                !versionCore.isEmpty
+            else { return .unavailable }
+            if isNewer(String(versionCore), than: AppInfo.version) {
+                return .updateAvailable(version: latest, url: URL(string: release.htmlUrl) ?? AppInfo.releasesURL)
             }
+            return .upToDate
         } catch {
-            presentUpToDate(note: "Could not reach GitHub to check for updates.")
+            return .unavailable
         }
     }
 
@@ -57,11 +92,11 @@ enum UpdateChecker {
         }
     }
 
-    private static func presentUpToDate(note: String) {
+    private static func presentNotice(title: String, note: String) {
         let alert = NSAlert()
-        alert.messageText = "You're up to date"
+        alert.messageText = title
         alert.informativeText = note
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Close")
         alert.runModal()
     }
 }

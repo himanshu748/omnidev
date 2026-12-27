@@ -58,6 +58,8 @@ EXPECTED_ENDPOINTS = [
     "POST /api/knowledge/search",
     "GET /api/knowledge/status",
     "POST /api/agent/stream",
+    "GET /api/agent/backups",
+    "POST /api/agent/backups/{backup_id}/restore",
     "GET /api/agent/workspaces",
     "POST /api/agent/workspaces",
     "DELETE /api/agent/workspaces",
@@ -74,8 +76,6 @@ EXPECTED_ENDPOINTS = [
     "DELETE /api/mcp/servers/{name}",
     "GET /api/mcp/servers/{name}/tools",
     "GET /api/agent/approvals",
-    "GET /api/agent/backups",
-    "POST /api/agent/backups/{backup_id}/restore",
 ]
 
 

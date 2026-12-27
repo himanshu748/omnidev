@@ -168,9 +168,12 @@ make lint                          # Ruff lint (same as CI)
 make coverage                      # tests plus a line-coverage report (CI requires 70%+)
 cd backend && .venv/bin/pytest tests/test_scraper.py -q -k ssrf   # one focused test
 cd macos && swift build            # native app must compile (CI builds -c release)
+cd macos && swift test             # native XCTest logic and backend-wire fixtures
 ```
 
+- The `Backend (macOS Vision OCR)` CI job runs the backend suite on macOS 15, including `tests/test_vision_ocr_macos.py`. That test extracts the synthetic `ORBIT SEARCH` PNG with real on-device Vision OCR and verifies knowledge indexing/retrieval; only embeddings use an offline fake. It skips on non-macOS platforms, but a broken Vision installation on macOS fails the test. The checked-in PNG needs no image-generation dependency at test time.
 - Tests must not need the network, Ollama, Gemini, or real AWS. Use `moto` for AWS, `tests/fake_mcp_server.py` for MCP, and monkeypatch the `ai_service` calls.
+- `macos/Tests/OmniDevMacTests` covers numeric update-version ordering, memory-based model recommendations, checkout selection in private temporary directories, and the app's existing JSON decoder. Its response fixtures are also validated against the backend Pydantic schemas by `backend/tests/test_swift_fixtures.py`. Mac CI runs `swift test`; these tests do not launch the app or install its engine.
 - Tests use a temporary `data_dir` (see `conftest.py`). Never write to `~/.omnidev` from a test.
 - macOS-only code such as Vision OCR via `pyobjc` is installed only on `darwin`, and backend CI runs on Ubuntu. Guard those tests with a platform skip.
 - For UI changes, include before and after screenshots in the PR.
@@ -192,6 +195,33 @@ async def scrape(request: ScrapeRequest) -> ScrapeResponse:
 # Bad
 def scrape(data):
     ...
+```
+
+### Incremental Python type checking
+
+The development-only Pyright checker is pinned in `backend/requirements-typecheck.lock`,
+separate from the runtime lock. After `make setup`, install it and run:
+
+```bash
+make setup-typecheck  # requires Node.js on PATH (CI pins Node 24.9.0)
+make typecheck        # strict: file_guards, url_guard, agent_tools, data_paths
+make typecheck-all    # basic: all backend/app, retaining strictness in those four files
+```
+
+`backend/pyrightconfig.json` targets Python 3.11 and uses `backend/.venv` for
+installed dependency types. The strict service baseline is clean. The whole-app
+baseline still reports existing diagnostics outside those services, including
+untyped dynamic PyObjC symbols on macOS; a nonzero exit from `typecheck-all` is
+expected until those are addressed. Diagnostics are not excluded or disabled.
+The `Backend (Pyright, advisory)` CI job runs both checks and initially allows
+failure, as this is an incremental rollout. Once the remaining baseline is clean,
+a maintainer can remove its `continue-on-error` setting to enforce it.
+
+To update the checker lock without repinning runtime dependencies:
+
+```bash
+cd backend
+uv pip compile requirements-typecheck.txt --constraint requirements.lock --python-version 3.11 --universal --generate-hashes -o requirements-typecheck.lock
 ```
 
 ### Swift
