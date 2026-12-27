@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Agent mode no longer crashes with `NameError` when a reasoning model spends its whole token budget during a tool-calling round; the retry now keeps the tools.
+- Replayed chat history stays within its 24,000-character budget even after a very long reply. An oversized newest message is trimmed to its most recent text behind a marker; stored history is untouched.
+- The backend reports its real version (0.7.1) in `/openapi.json` and `/health` instead of 0.3.0, and a test keeps it in step with the macOS app and this changelog.
+
 - Distinguish unavailable macOS update checks and missing releases from a confirmed current version.
 
 - Detect agent backup restore conflicts before overwriting newer independent edits. Record original/completed-edit fingerprints, return HTTP 409 with an explicit force option, and preserve destinations on failed staged restores. Preserve chained undo after identical-content agent writes without trusting recreated destinations. Legacy existing-file restores require force; symlink paths are refused.
@@ -24,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Refresh `ROADMAP.md` to distinguish shipped work from upcoming work and link planned items to their open issues.
 
 ### 🔒 Security
+- **The local API now checks the `Host` header**, not just the client address, so a web page using DNS rebinding (a hostname that later resolves to `127.0.0.1`) can no longer drive it. Before this, such a page could turn the agent sandbox off. Only `localhost`, `127.0.0.1` and `[::1]` are accepted unless `ALLOW_REMOTE_CLIENTS` is set.
 - **Agent commands now run inside an OS sandbox** (macOS Seatbelt, Linux bubblewrap). Before this, allowlisted programs such as `python3`, `node`, `make` and test runners executed project code with your full permissions. Now they can write only inside the workspace they run in. `.git/hooks` and `.git/config` stay read-only, credentials, keychains and browser data are unreadable, and the network is off by default, including OmniDev's own loopback API. If no sandbox is available, commands are refused instead of running unsandboxed.
 - **Code Gen preview cannot reach this Mac or the local network.** All network loads are blocked except HTTPS to a short allowlist of public CDNs (jsDelivr, unpkg, cdnjs, Tailwind, esm.sh, Google Fonts). Matching host spellings could not stop a hostname that resolves to loopback, but an allowlist can. The page cannot navigate away from itself, and if the filter cannot load the preview does not run. CI checks this against a real WKWebView, using a hostname that resolves to loopback.
 
