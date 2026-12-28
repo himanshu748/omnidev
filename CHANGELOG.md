@@ -10,9 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Agent mode no longer crashes with `NameError` when a reasoning model spends its whole token budget during a tool-calling round; the retry now keeps the tools.
 - Replayed chat history stays within its 24,000-character budget even after a very long reply. An oversized newest message is trimmed to its most recent text behind a marker; stored history is untouched.
-- The backend reports its real version (0.7.1) in `/openapi.json` and `/health` instead of 0.3.0, and a test keeps it in step with the macOS app and this changelog.
+- `/health` now reports the backend version, and a test keeps that version in step with the latest release in this changelog as well as the macOS app.
 
 - Distinguish unavailable macOS update checks and missing releases from a confirmed current version.
+
+- Return HTTP 400 for invalid model names and 503 when Ollama is unavailable before pull progress starts. Pull streams still report later failures as NDJSON errors.
 
 - Detect agent backup restore conflicts before overwriting newer independent edits. Record original/completed-edit fingerprints, return HTTP 409 with an explicit force option, and preserve destinations on failed staged restores. Preserve chained undo after identical-content agent writes without trusting recreated destinations. Legacy existing-file restores require force; symlink paths are refused.
 

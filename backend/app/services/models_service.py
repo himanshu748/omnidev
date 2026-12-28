@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, AsyncIterator
+from typing import Any, AsyncGenerator
 
 import httpx
 
@@ -187,7 +187,7 @@ async def delete_model(name: str) -> None:
         )
 
 
-async def pull_model_events(name: str) -> AsyncIterator[str]:
+async def pull_model_events(name: str) -> AsyncGenerator[str, None]:
     """
     Pull a model, yielding newline-delimited JSON progress events from Ollama.
 
@@ -200,6 +200,7 @@ async def pull_model_events(name: str) -> AsyncIterator[str]:
     name = validate_model_ref(name)
     url = settings.ollama_base_url.rstrip("/") + "/api/pull"
     payload = {"model": name, "stream": True}
+    started = False
     try:
         async with _get_ollama_client().stream("POST", url, json=payload) as resp:
             if resp.status_code >= 400:
@@ -209,8 +210,10 @@ async def pull_model_events(name: str) -> AsyncIterator[str]:
             async for line in resp.aiter_lines():
                 line = line.strip()
                 if line:
+                    started = True
                     yield line + "\n"
     except httpx.HTTPError as exc:
-        yield json.dumps(
-            {"error": f"Cannot reach Ollama at {settings.ollama_base_url}: {exc}"}
-        ) + "\n"
+        detail = f"Cannot reach Ollama at {settings.ollama_base_url}: {exc}"
+        if not started:
+            raise AIConfigurationError(detail) from exc
+        yield json.dumps({"error": detail}) + "\n"

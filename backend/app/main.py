@@ -14,8 +14,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from playwright.async_api import async_playwright, Playwright, Browser
 
-from app import __version__
 from app.config import settings
+from app.version import VERSION
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
 from starlette.routing import Route
 
@@ -101,7 +101,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="OmniDev",
     description="Local-first AI developer cockpit",
-    version=__version__,
+    version=VERSION,
     lifespan=lifespan,
 )
 
@@ -227,7 +227,7 @@ async def health():
     return {
         "status": "ok",
         "service": "omnidev",
-        "version": __version__,
+        "version": VERSION,
         "ai_provider": ai_provider,
         "ai_model": ai_model,
     }
