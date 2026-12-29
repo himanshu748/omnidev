@@ -26,6 +26,10 @@ GET /health
 
 ## Local models
 
+`GET /api/models` returns provider status, installed models and recommendations.
+For Ollama, each request reads the inventory once. The readiness flags,
+`status.installed` names and top-level `installed` details reflect that same read.
+
 `POST /api/models/pull` accepts a JSON body with a model name, for example
 `{"name": "gemma4:e4b"}`. An invalid model reference returns HTTP 400.
 If the configured provider cannot pull through Ollama or its connection
