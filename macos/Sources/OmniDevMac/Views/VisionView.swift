@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -28,14 +29,35 @@ enum VisionImageLoader {
             case .unreadable:
                 return "Could not read the selected image file."
             case .oversized(let actualBytes):
-                let mb = String(format: "%.1f", Double(actualBytes) / (1024 * 1024))
-                return "Image is \(mb) MB, which exceeds the 10 MB limit."
+                return VisionImageLoader.oversizeMessage(actualBytes: actualBytes)
             case .unsupportedType(let ext):
                 return "Unsupported image type \".\(ext)\". Choose a PNG, JPEG, WebP, or GIF."
             case .empty:
                 return "The selected image file is empty."
             }
         }
+    }
+
+    /// One-decimal megabytes round to the same value as the limit for a file
+    /// only a few bytes over it, so "10.0 MB, which exceeds the 10 MB limit"
+    /// reads as a contradiction. Report the byte counts in that case.
+    static func oversizeMessage(actualBytes: Int) -> String {
+        let limit = maxBytes
+        let mb = String(format: "%.1f", Double(actualBytes) / (1024 * 1024))
+        let limitMB = String(format: "%.1f", Double(limit) / (1024 * 1024))
+        guard mb == limitMB else {
+            return "Image is \(mb) MB, which exceeds the 10 MB limit."
+        }
+        return "Image is \(byteCount(actualBytes)) bytes, which exceeds the 10 MB limit (\(byteCount(limit)) bytes)."
+    }
+
+    static func byteCount(_ bytes: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter.string(from: NSNumber(value: bytes)) ?? String(bytes)
     }
 
     static func fileSize(at url: URL) throws -> Int {

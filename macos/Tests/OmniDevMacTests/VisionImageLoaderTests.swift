@@ -125,6 +125,21 @@ final class VisionImageLoaderTests: XCTestCase {
         XCTAssertEqual(importer.modelCalls, 0, "No model call when the selected file becomes oversized.")
     }
 
+    func testOversizeMessageShowsBytesWhenRoundingMatchesTheLimit() {
+        let error = VisionImageLoader.LoadError.oversized(actualBytes: VisionImageLoader.maxBytes + 1)
+
+        XCTAssertEqual(
+            error.errorDescription,
+            "Image is 10,485,761 bytes, which exceeds the 10 MB limit (10,485,760 bytes)."
+        )
+    }
+
+    func testOversizeMessageKeepsMegabytesWhenRoundingDiffers() {
+        let error = VisionImageLoader.LoadError.oversized(actualBytes: VisionImageLoader.maxBytes * 2)
+
+        XCTAssertEqual(error.errorDescription, "Image is 20.0 MB, which exceeds the 10 MB limit.")
+    }
+
     func testRejectsUnreadableOrInvalidImage() throws {
         let url = try writeFixture(named: "broken.png", data: Data("not an image".utf8))
         let importer = FakeImporter()
