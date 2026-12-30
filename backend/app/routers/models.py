@@ -26,22 +26,15 @@ router = APIRouter()
 async def list_models():
     """Provider status plus installed and recommended models."""
     try:
-        status = await models_service.provider_status()
+        status, installed = await models_service.model_inventory()
     except AIConfigurationError as exc:
         raise service_unavailable(str(exc)) from exc
     except Exception as exc:
         raise internal_error("Failed to read model status.") from exc
 
-    installed: list[InstalledModel] = []
-    if status.get("reachable") and status.get("provider") == "ollama":
-        try:
-            installed = [InstalledModel(**m) for m in await models_service.list_installed()]
-        except AIConfigurationError:
-            installed = []
-
     return ModelsResponse(
         status=ProviderStatus(**status),
-        installed=installed,
+        installed=[InstalledModel(**model) for model in installed],
         recommended=[RecommendedModel(**m) for m in models_service.RECOMMENDED_MODELS],
     )
 

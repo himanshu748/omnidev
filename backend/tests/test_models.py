@@ -164,6 +164,32 @@ async def test_models_endpoint_lists_recommended(client, monkeypatch, coverage_t
 
 
 @pytest.mark.asyncio
+async def test_models_endpoint_uses_one_fresh_inventory_per_request(client, monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "ollama")
+    monkeypatch.setattr(settings, "ollama_model", "gemma4:e4b")
+    monkeypatch.setattr(settings, "ollama_vision_model", "gemma4:e4b")
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        assert request.url.path == "/api/tags"
+        calls += 1
+        models = [{"name": "gemma4:e4b", "size": 9_600_000_000}] if calls == 1 else []
+        return httpx.Response(200, json={"models": models})
+
+    _install_mock_ollama(monkeypatch, handler)
+    for expected_calls, names in [(1, ["gemma4:e4b"]), (2, [])]:
+        response = await client.get("/api/models")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"]["installed"] == names
+        assert [model["name"] for model in body["installed"]] == names
+        assert body["status"]["text_model_ready"] is bool(names)
+        assert body["status"]["vision_model_ready"] is bool(names)
+        assert calls == expected_calls
+
+
+@pytest.mark.asyncio
 async def test_models_endpoint_gemini_provider(client, monkeypatch, coverage_tracker):
     monkeypatch.setattr(settings, "ai_provider", "gemini")
     monkeypatch.setattr(settings, "gemini_api_key", "k")
