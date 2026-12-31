@@ -130,7 +130,7 @@ def _now() -> str:
 
 
 # ── Job state ───────────────────────────────────────────────
-_index_lock = asyncio.Lock()
+_registration_lock = asyncio.Lock()
 _status: dict[str, Any] = {
     "running": False,
     "source_id": None,
@@ -618,51 +618,74 @@ async def _index_chat_source(source: dict, *, full: bool) -> SkipTally:
     return tally
 
 
-async def index_source(source_id: int, *, full: bool = False) -> None:
-    global _needs_full_reload
-    if _index_lock.locked():
-        raise KnowledgeError("An indexing job is already running.")
-    source = await get_source(source_id)
-    if source is None:
-        raise KnowledgeError(f"Unknown source id {source_id}.")
-    try:
-        await asyncio.to_thread(file_guards.check_disk_headroom, _db_path().parent)
-    except OSError as exc:
-        raise KnowledgeError(str(exc)) from exc
+def _check_index_available() -> None:
+    if _registration_lock.locked() or _status["running"]:
+        raise KnowledgeError("An indexing job is already running. Retry when it finishes.")
 
-    async with _index_lock:
-        _status.update(
-            {"running": True, "source_id": source_id, "files_total": 0,
-             "files_done": 0, "error": None, "skipped": {}, "message": ""}
-        )
+
+async def add_and_index_source(path: str, kind: str) -> dict:
+    # Registration yields to SQLite. Reserve the slot across that await, then
+    # publish the running status before yielding to the background task.
+    _check_index_available()
+    async with _registration_lock:
+        source = await add_source(path, kind)
+    start_index_job(source["id"])
+    return source
+
+
+def _begin_index(source_id: int) -> None:
+    _check_index_available()
+    _status.update(
+        {"running": True, "source_id": source_id, "files_total": 0,
+         "files_done": 0, "error": None, "skipped": {}, "message": ""}
+    )
+
+
+async def _run_index(source_id: int, *, full: bool) -> None:
+    global _needs_full_reload
+    try:
+        source = await get_source(source_id)
+        if source is None:
+            raise KnowledgeError(f"Unknown source id {source_id}.")
         try:
-            if source["kind"] == "chat":
-                tally = await _index_chat_source(source, full=full)
-            else:
-                tally = await _index_folder_source(source, full=full)
-            _status["skipped"] = tally.as_dict()["by_reason"]
-            _status["message"] = tally.summary()
-        except (ai_service.AIConfigurationError, ai_service.AIResponseError,
-                KnowledgeError) as exc:
-            _status["error"] = str(exc)
-            raise
-        except Exception as exc:
-            _status["error"] = f"Indexing failed: {exc}"
-            raise
-        finally:
-            _status["running"] = False
-            if full:
-                _needs_full_reload = True
+            await asyncio.to_thread(file_guards.check_disk_headroom, _db_path().parent)
+        except OSError as exc:
+            raise KnowledgeError(str(exc)) from exc
+
+        if source["kind"] == "chat":
+            tally = await _index_chat_source(source, full=full)
+        else:
+            tally = await _index_folder_source(source, full=full)
+        _status["skipped"] = tally.as_dict()["by_reason"]
+        _status["message"] = tally.summary()
+    except (ai_service.AIConfigurationError, ai_service.AIResponseError,
+            KnowledgeError) as exc:
+        _status["error"] = str(exc)
+        raise
+    except Exception as exc:
+        _status["error"] = f"Indexing failed: {exc}"
+        raise
+    finally:
+        _status["running"] = False
+        if full:
+            _needs_full_reload = True
+
+
+async def index_source(source_id: int, *, full: bool = False) -> None:
+    _begin_index(source_id)
+    await _run_index(source_id, full=full)
 
 
 def start_index_job(source_id: int, *, full: bool = False) -> None:
-    async def _run():
+    async def _run() -> None:
         try:
-            await index_source(source_id, full=full)
+            await _run_index(source_id, full=full)
         except Exception:
             pass  # surfaced through _status["error"]
 
-    asyncio.get_running_loop().create_task(_run())
+    loop = asyncio.get_running_loop()
+    _begin_index(source_id)
+    loop.create_task(_run())
 
 
 # ── Search ──────────────────────────────────────────────────

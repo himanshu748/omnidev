@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Reject additional knowledge sources before registration while indexing is busy, with a retry message. Show startup failures in indexing status.
+
 - Distinguish unavailable macOS update checks and missing releases from a confirmed current version.
 
 - Return HTTP 400 for invalid model names and 503 when Ollama is unavailable before pull progress starts. Pull streams still report later failures as NDJSON errors.
