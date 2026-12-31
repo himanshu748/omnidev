@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import aclosing
+from typing import AsyncIterator
+
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
@@ -23,22 +26,15 @@ router = APIRouter()
 async def list_models():
     """Provider status plus installed and recommended models."""
     try:
-        status = await models_service.provider_status()
+        status, installed = await models_service.model_inventory()
     except AIConfigurationError as exc:
         raise service_unavailable(str(exc)) from exc
     except Exception as exc:
         raise internal_error("Failed to read model status.") from exc
 
-    installed: list[InstalledModel] = []
-    if status.get("reachable") and status.get("provider") == "ollama":
-        try:
-            installed = [InstalledModel(**m) for m in await models_service.list_installed()]
-        except AIConfigurationError:
-            installed = []
-
     return ModelsResponse(
         status=ProviderStatus(**status),
-        installed=installed,
+        installed=[InstalledModel(**model) for model in installed],
         recommended=[RecommendedModel(**m) for m in models_service.RECOMMENDED_MODELS],
     )
 
@@ -76,15 +72,20 @@ async def pull_model(payload: PullModelRequest):
     try:
         name = models_service.validate_model_ref(payload.name)
     except ValueError as exc:
+        raise bad_request(str(exc)) from exc
+
+    events = models_service.pull_model_events(name)
+    try:
+        # Startup failures need an HTTP status before response headers are sent.
+        first = await anext(events, None)
+    except AIConfigurationError as exc:
         raise service_unavailable(str(exc)) from exc
 
-    async def _events():
-        try:
-            async for line in models_service.pull_model_events(name):
+    async def _events() -> AsyncIterator[str]:
+        async with aclosing(events):
+            if first is not None:
+                yield first
+            async for line in events:
                 yield line
-        except AIConfigurationError as exc:
-            import json
-
-            yield json.dumps({"error": str(exc)}) + "\n"
 
     return StreamingResponse(_events(), media_type="application/x-ndjson")

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, AsyncIterator
+from typing import Any, AsyncGenerator
 
 import httpx
 
@@ -122,10 +122,13 @@ async def list_installed() -> list[dict[str, Any]]:
 
 
 async def provider_status() -> dict[str, Any]:
-    """
-    Report the active provider, configured models, and — for Ollama — whether
-    the server is reachable and the default text/vision models are installed.
-    """
+    """Report provider reachability and configured model readiness."""
+    status, _ = await model_inventory()
+    return status
+
+
+async def model_inventory() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Derive readiness and installed model details from the same Ollama response."""
     provider = get_provider()
     status: dict[str, Any] = {
         "provider": provider,
@@ -138,13 +141,13 @@ async def provider_status() -> dict[str, Any]:
         "vision_model_ready": provider == "gemini",
     }
     if provider != "ollama":
-        return status
+        return status, []
 
     try:
         installed = await list_installed()
     except AIConfigurationError:
         status["reachable"] = False
-        return status
+        return status, []
 
     status["reachable"] = True
     status["installed"] = [m["name"] for m in installed]
@@ -156,7 +159,7 @@ async def provider_status() -> dict[str, Any]:
 
     status["text_model_ready"] = _ready(settings.ollama_model)
     status["vision_model_ready"] = _ready(settings.ollama_vision_model)
-    return status
+    return status, installed
 
 
 def _same_model(a: str, b: str) -> bool:
@@ -187,7 +190,7 @@ async def delete_model(name: str) -> None:
         )
 
 
-async def pull_model_events(name: str) -> AsyncIterator[str]:
+async def pull_model_events(name: str) -> AsyncGenerator[str, None]:
     """
     Pull a model, yielding newline-delimited JSON progress events from Ollama.
 
@@ -200,6 +203,7 @@ async def pull_model_events(name: str) -> AsyncIterator[str]:
     name = validate_model_ref(name)
     url = settings.ollama_base_url.rstrip("/") + "/api/pull"
     payload = {"model": name, "stream": True}
+    started = False
     try:
         async with _get_ollama_client().stream("POST", url, json=payload) as resp:
             if resp.status_code >= 400:
@@ -209,8 +213,10 @@ async def pull_model_events(name: str) -> AsyncIterator[str]:
             async for line in resp.aiter_lines():
                 line = line.strip()
                 if line:
+                    started = True
                     yield line + "\n"
     except httpx.HTTPError as exc:
-        yield json.dumps(
-            {"error": f"Cannot reach Ollama at {settings.ollama_base_url}: {exc}"}
-        ) + "\n"
+        detail = f"Cannot reach Ollama at {settings.ollama_base_url}: {exc}"
+        if not started:
+            raise AIConfigurationError(detail) from exc
+        yield json.dumps({"error": detail}) + "\n"

@@ -164,6 +164,32 @@ async def test_models_endpoint_lists_recommended(client, monkeypatch, coverage_t
 
 
 @pytest.mark.asyncio
+async def test_models_endpoint_uses_one_fresh_inventory_per_request(client, monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "ollama")
+    monkeypatch.setattr(settings, "ollama_model", "gemma4:e4b")
+    monkeypatch.setattr(settings, "ollama_vision_model", "gemma4:e4b")
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        assert request.url.path == "/api/tags"
+        calls += 1
+        models = [{"name": "gemma4:e4b", "size": 9_600_000_000}] if calls == 1 else []
+        return httpx.Response(200, json={"models": models})
+
+    _install_mock_ollama(monkeypatch, handler)
+    for expected_calls, names in [(1, ["gemma4:e4b"]), (2, [])]:
+        response = await client.get("/api/models")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["status"]["installed"] == names
+        assert [model["name"] for model in body["installed"]] == names
+        assert body["status"]["text_model_ready"] is bool(names)
+        assert body["status"]["vision_model_ready"] is bool(names)
+        assert calls == expected_calls
+
+
+@pytest.mark.asyncio
 async def test_models_endpoint_gemini_provider(client, monkeypatch, coverage_tracker):
     monkeypatch.setattr(settings, "ai_provider", "gemini")
     monkeypatch.setattr(settings, "gemini_api_key", "k")
@@ -178,9 +204,51 @@ async def test_models_endpoint_gemini_provider(client, monkeypatch, coverage_tra
 @pytest.mark.asyncio
 async def test_pull_endpoint_rejects_bad_ref(client, monkeypatch, coverage_tracker):
     monkeypatch.setattr(settings, "ai_provider", "ollama")
+
+    def unexpected_pull(request: httpx.Request) -> httpx.Response:
+        pytest.fail(f"Invalid reference reached Ollama: {request.url.path}")
+
+    _install_mock_ollama(monkeypatch, unexpected_pull)
     resp = await client.post("/api/models/pull", json={"name": "bad ref !!"})
-    assert resp.status_code == 503
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Invalid model reference: 'bad ref !!'"
     coverage_tracker("POST /api/models/pull")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["ollama", "gemini"])
+async def test_pull_endpoint_reports_unavailable_provider(client, monkeypatch, provider):
+    monkeypatch.setattr(settings, "ai_provider", provider)
+    monkeypatch.setattr(settings, "gemini_api_key", "fixture")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert provider == "ollama"
+        assert request.url.path == "/api/pull"
+        raise httpx.ConnectError("mock connection unavailable", request=request)
+
+    _install_mock_ollama(monkeypatch, handler)
+    resp = await client.post("/api/models/pull", json={"name": "gemma4:e4b"})
+    assert resp.status_code == 503
+    expected = "Cannot reach Ollama" if provider == "ollama" else "only available for the local Ollama provider"
+    assert expected in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_pull_endpoint_keeps_stream_errors_after_progress(client, monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "ollama")
+
+    class InterruptedPull(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'{"status": "pulling manifest"}\n'
+            raise httpx.ReadError("mock connection closed")
+
+    _install_mock_ollama(monkeypatch, lambda request: httpx.Response(200, stream=InterruptedPull()))
+    resp = await client.post("/api/models/pull", json={"name": "gemma4:e4b"})
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/x-ndjson")
+    progress, error = [json.loads(line) for line in resp.text.splitlines()]
+    assert progress == {"status": "pulling manifest"}
+    assert "mock connection closed" in error["error"]
 
 
 @pytest.mark.asyncio
