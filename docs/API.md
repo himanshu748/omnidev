@@ -249,7 +249,7 @@ Content-Type: application/json
 { "path": "/Users/you/notes", "kind": "docs" }
 ```
 
-`kind` is `docs`, `code` or `chat` (chat ignores `path` and indexes the built-in chat history). Returns `201` with the source and starts background indexing. `GET /api/knowledge/sources` lists sources, `DELETE /api/knowledge/sources/{id}` removes one, `POST /api/knowledge/sources/{id}/reindex?full=true` re-embeds everything and `GET /api/knowledge/status` reports indexing progress.
+`kind` is `docs`, `code` or `chat` (chat ignores `path` and indexes the built-in chat history). Returns `201` with the source and starts background indexing. If a source is being registered or indexed, adding another returns `400` without registering it. Retry after the active job finishes. A finished job has `running: false`; check `error` for failures, including startup failures. `GET /api/knowledge/sources` lists sources, `DELETE /api/knowledge/sources/{id}` removes one, `POST /api/knowledge/sources/{id}/reindex?full=true` re-embeds everything and `GET /api/knowledge/status` reports indexing progress.
 
 ### Search
 

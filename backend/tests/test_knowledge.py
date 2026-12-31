@@ -63,6 +63,7 @@ async def test_add_list_delete_source(client, tmp_path, coverage_tracker):
     assert resp.status_code == 201
     source = resp.json()
     assert source["kind"] == "docs"
+    await _wait_for_index()
 
     resp = await client.get("/api/knowledge/sources")
     assert resp.status_code == 200
@@ -100,10 +101,116 @@ async def test_duplicate_source_rejected(client, tmp_path):
     _write_docs(folder)
     body = {"path": str(folder), "kind": "docs"}
     assert (await client.post("/api/knowledge/sources", json=body)).status_code == 201
-    assert (await client.post("/api/knowledge/sources", json=body)).status_code == 400
+    await _wait_for_index()
+    duplicate = await client.post("/api/knowledge/sources", json=body)
+    assert duplicate.status_code == 400
+    assert "already a knowledge source" in duplicate.json()["detail"]
 
 
 # ── Indexing ────────────────────────────────────────────────
+async def _wait_for_index() -> dict:
+    async with asyncio.timeout(5):
+        while knowledge_service.indexing_status()["running"]:
+            await asyncio.sleep(0.01)
+    return knowledge_service.indexing_status()
+
+
+@pytest.mark.asyncio
+async def test_simultaneous_adds_reserve_before_registration(client, tmp_path, monkeypatch) -> None:
+    url = "/api/knowledge/sources"
+    first, second = tmp_path / "first", tmp_path / "second"
+    _write_docs(first)
+    _write_docs(second)
+    registering, release = asyncio.Event(), asyncio.Event()
+    register = knowledge_service.add_source
+
+    async def held_registration(path: str, kind: str) -> dict:
+        if path == str(first):
+            registering.set()
+            await release.wait()
+        return await register(path, kind)
+
+    monkeypatch.setattr(knowledge_service, "add_source", held_registration)
+    request = asyncio.create_task(client.post(url, json={"path": str(first)}))
+    try:
+        await asyncio.wait_for(registering.wait(), timeout=5)
+        busy = await asyncio.wait_for(client.post(url, json={"path": str(second)}), timeout=5)
+        assert busy.status_code == 400
+    finally:
+        release.set()
+        accepted = await request
+        done = await _wait_for_index()
+    assert accepted.status_code == 201
+    assert done["source_id"] == accepted.json()["id"] and done["error"] is None
+    assert len((await client.get(url)).json()["sources"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_busy_source_is_not_registered_and_can_be_retried(client, tmp_path, monkeypatch) -> None:
+    url = "/api/knowledge/sources"
+    first, second = tmp_path / "first", tmp_path / "second"
+    _write_docs(first)
+    _write_docs(second)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def held_embeddings(texts: list[str]) -> list[list[float]]:
+        started.set()
+        await release.wait()
+        return await fake_embed_texts(texts)
+
+    monkeypatch.setattr(knowledge_service.ai_service, "embed_texts", held_embeddings)
+    accepted = await client.post(url, json={"path": str(first)})
+    assert accepted.status_code == 201
+    first_id = accepted.json()["id"]
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        active = (await client.get("/api/knowledge/status")).json()
+        assert active["running"] and active["source_id"] == first_id
+        busy = await client.post(url, json={"path": str(second)})
+        assert busy.status_code == 400
+        assert "retry" in busy.json()["detail"].lower()
+        assert (await client.post(f"{url}/{first_id}/reindex")).status_code == 400
+        assert (await client.get("/api/knowledge/status")).json() == active
+        assert [s["id"] for s in (await client.get(url)).json()["sources"]] == [first_id]
+    finally:
+        release.set()
+        finished = await _wait_for_index()
+    assert finished["source_id"] == first_id and finished["error"] is None
+
+    retry = await client.post(url, json={"path": str(second)})
+    assert retry.status_code == 201
+    done = await _wait_for_index()
+    assert done["source_id"] == retry.json()["id"] and done["error"] is None
+    sources = (await client.get(url)).json()["sources"]
+    assert len(sources) == 2
+    assert all(s["last_indexed_at"] and s["chunk_count"] > 0 for s in sources)
+
+
+@pytest.mark.asyncio
+async def test_index_preflight_failure_is_visible_and_reindex_recovers(client, tmp_path, monkeypatch) -> None:
+    folder = tmp_path / "notes"
+    _write_docs(folder)
+
+    def no_space(path) -> None:
+        raise OSError("Insufficient disk space")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(knowledge_service.file_guards, "check_disk_headroom", no_space)
+        response = await client.post("/api/knowledge/sources", json={"path": str(folder)})
+        assert response.status_code == 201
+        source_id = response.json()["id"]
+        failed = await _wait_for_index()
+        assert failed["source_id"] == source_id
+        assert failed["error"] == "Insufficient disk space"
+
+    retry = await client.post(f"/api/knowledge/sources/{source_id}/reindex?full=true")
+    assert retry.status_code == 200
+    assert retry.json()["running"] and retry.json()["error"] is None
+    done = await _wait_for_index()
+    assert done["source_id"] == source_id and done["error"] is None
+    assert done["files_done"] > 0
+
+
 @pytest.mark.asyncio
 async def test_index_and_search(client, tmp_path, coverage_tracker):
     coverage_tracker("POST /api/knowledge/search")

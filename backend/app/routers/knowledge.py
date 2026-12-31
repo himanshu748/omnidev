@@ -27,10 +27,9 @@ router = APIRouter()
 async def add_source(body: SourceCreateRequest):
     """Register a folder (or the chat history) and start indexing it."""
     try:
-        source = await knowledge_service.add_source(body.path, body.kind)
+        source = await knowledge_service.add_and_index_source(body.path, body.kind)
     except knowledge_service.KnowledgeError as exc:
         raise bad_request(str(exc)) from exc
-    knowledge_service.start_index_job(source["id"])
     return SourceInfo(**source)
 
 
@@ -46,9 +45,10 @@ async def reindex_source(source_id: int, full: bool = False):
     source = await knowledge_service.get_source(source_id)
     if source is None:
         raise not_found("Unknown source id.")
-    if knowledge_service.indexing_status()["running"]:
-        raise bad_request("An indexing job is already running.")
-    knowledge_service.start_index_job(source_id, full=full)
+    try:
+        knowledge_service.start_index_job(source_id, full=full)
+    except knowledge_service.KnowledgeError as exc:
+        raise bad_request(str(exc)) from exc
     return IndexStatusResponse(**knowledge_service.indexing_status())
 
 
