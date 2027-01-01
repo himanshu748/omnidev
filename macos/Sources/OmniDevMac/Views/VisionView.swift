@@ -21,6 +21,8 @@ enum VisionImageLoader {
     enum LoadError: LocalizedError, Equatable {
         case unreadable
         case oversized(actualBytes: Int)
+        /// The file was read only up to the limit, so its size is not known: it is at least `minBytes`.
+        case oversizedAtLeast(minBytes: Int)
         case unsupportedType(String)
         case empty
 
@@ -30,6 +32,8 @@ enum VisionImageLoader {
                 return "Could not read the selected image file."
             case .oversized(let actualBytes):
                 return VisionImageLoader.oversizeMessage(actualBytes: actualBytes)
+            case .oversizedAtLeast(let minBytes):
+                return "The image is larger than the 10 MB limit: at least \(byteCount(minBytes)) bytes were read."
             case .unsupportedType(let ext):
                 return "Unsupported image type \".\(ext)\". Choose a PNG, JPEG, WebP, or GIF."
             case .empty:
@@ -61,19 +65,20 @@ enum VisionImageLoader {
     }
 
     static func fileSize(at url: URL) throws -> Int {
-        let values: URLResourceValues
+        // FileManager, not URL.resourceValues: URL caches the values it has read, so a file replaced after an earlier
+        // check (an atomic write replaces it) can still answer with its old size. That stale answer is what let a
+        // grown file through the check in `load`.
+        let attributes: [FileAttributeKey: Any]
         do {
-            values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         } catch {
             throw LoadError.unreadable
         }
-        if values.isRegularFile == false {
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber else {
             throw LoadError.unreadable
         }
-        guard let fileSize = values.fileSize else {
-            throw LoadError.unreadable
-        }
-        return fileSize
+        return size.intValue
     }
 
     static func load(url: URL, maxBytes: Int = Self.maxBytes) throws -> LoadedImage {
@@ -103,7 +108,12 @@ enum VisionImageLoader {
 
         guard !data.isEmpty else { throw LoadError.empty }
         guard data.count <= maxBytes else {
-            throw LoadError.oversized(actualBytes: data.count)
+            // The read stopped at maxBytes + 1, so its count is a lower bound and never the size of a file that grew
+            // after the check above. Ask once more for the size it has now; when that answer is over the limit too it
+            // is the exact size, and only when it is not is the read all that is known.
+            let measured = (try? fileSize(at: url)) ?? data.count
+            throw measured > maxBytes ? LoadError.oversized(actualBytes: measured)
+                                      : LoadError.oversizedAtLeast(minBytes: data.count)
         }
         guard NSImage(data: data) != nil else {
             throw LoadError.unreadable
