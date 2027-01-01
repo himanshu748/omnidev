@@ -22,6 +22,7 @@ from app.routers import (
     storage,
     vision,
 )
+from app.version import VERSION
 
 START_TIME = time.time()
 COVERED: set[str] = set()
@@ -72,7 +73,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="OmniDev",
         description="Local-first AI developer cockpit",
-        version="0.3.0",
+        version=VERSION,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -107,6 +108,7 @@ def create_app() -> FastAPI:
         return {
             "status": "ok",
             "service": "omnidev",
+            "version": VERSION,
             "ai_provider": ai_provider,
             "ai_model": ai_model,
         }

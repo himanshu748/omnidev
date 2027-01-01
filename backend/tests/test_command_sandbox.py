@@ -304,7 +304,9 @@ async def _py(workspace: Path, code: str) -> str:
 @pytest.fixture
 def home_outside():
     """A directory in the real home folder, outside every workspace."""
-    path = Path(tempfile.mkdtemp(prefix="omnidev-sandbox-test-", dir=Path.home()))
+    # No dash before mkdtemp's random suffix: a suffix starting "rf"/"fr" would
+    # otherwise read as a destructive "-rf" flag and the command is refused.
+    path = Path(tempfile.mkdtemp(prefix="omnidev_sandbox_test_", dir=Path.home()))
     yield Path(os.path.realpath(path))
     shutil.rmtree(path, ignore_errors=True)
 

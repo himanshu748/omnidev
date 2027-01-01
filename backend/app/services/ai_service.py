@@ -371,6 +371,7 @@ async def ollama_chat_round(
     tools: list[dict[str, Any]],
     temperature: float | None = None,
     max_tokens: int = 2048,
+    _retrying: bool = False,
 ) -> dict[str, Any]:
     """
     One non-streaming /api/chat round with tool definitions.
@@ -417,13 +418,13 @@ async def ollama_chat_round(
         and (message.get("thinking") or "").strip()
         and data.get("done_reason") == "length"
     )
+    # The retry must keep the tools, or the agent loses tool calling mid-run.
     if starved and not _retrying:
-        return await _ollama_chat(
+        return await ollama_chat_round(
             messages,
-            model=model,
+            tools=tools,
             temperature=temperature,
             max_tokens=max(max_tokens * THINKING_RETRY_MULTIPLIER, THINKING_RETRY_FLOOR),
-            format_schema=format_schema,
             _retrying=True,
         )
     if starved:
